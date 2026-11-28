@@ -16,12 +16,12 @@ public interface SeatRepository extends JpaRepository<Seat, Long> {
                 s.showId,
                 count(s),
                 sum(case when s.status = com.devisri.seatlock.show.SeatStatus.AVAILABLE then 1 else 0 end),
-                min(s.priceCents))
+                min(s.pricePaise))
             from Seat s
             where s.showId in :showIds
             group by s.showId""")
     List<SeatStats> statsForShows(Collection<Long> showIds);
 
-    record SeatStats(Long showId, Long totalSeats, Long availableSeats, Integer priceFromCents) {
+    record SeatStats(Long showId, Long totalSeats, Long availableSeats, Integer priceFromPaise) {
     }
 }

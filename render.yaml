@@ -1,5 +1,5 @@
 # Render Blueprint: creates the SeatLock API on Render's free plan.
-# Keys are NOT stored here; Render asks for them when the Blueprint is created.
+# Keys are NOT stored here; Render asks for them when the Blueprint is created or synced.
 services:
   - type: web
     name: seatlock-api
@@ -16,4 +16,11 @@ services:
       - key: REDIS_URL
         sync: false
       - key: FRONTEND_ORIGIN
+        sync: false
+      # Razorpay TEST mode (rzp_test_...). Leave empty for simulated payments.
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
         sync: false

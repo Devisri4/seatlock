@@ -32,6 +32,17 @@ class DatabaseConfigTest {
     }
 
     @Test
+    void aBadlyPastedUrlIsReportedWithoutPrintingThePassword() {
+        assertThatThrownBy(() -> DatabaseConfig.toJdbc("DATABASE_URL=\"postgresql://u:s3cret@host/db\""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageNotContaining("s3cret");
+        assertThatThrownBy(() -> DatabaseConfig.toJdbc("postgresql://u:s3cret@host/db name with spaces"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageNotContaining("s3cret")
+                .hasNoCause();
+    }
+
+    @Test
     void rejectsAnythingElse() {
         assertThatThrownBy(() -> DatabaseConfig.toJdbc("mysql://u:p@host/db")).isInstanceOf(IllegalArgumentException.class);
     }

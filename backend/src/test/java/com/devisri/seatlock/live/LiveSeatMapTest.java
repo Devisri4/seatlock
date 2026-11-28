@@ -92,8 +92,9 @@ class LiveSeatMapTest {
     @Test
     void payingShowsTheSeatSoldToEveryone() throws Exception {
         String guest = newGuest();
-        data.hold(show, seat, guest);
-        data.pay(show, guest, UUID.randomUUID().toString(), seat);
+        data.lock(show, guest, seat);
+        String reference = data.checkout(show, guest, TestData.newKey(), seat).getBody().get("booking").get("reference").asText();
+        data.pay(guest, reference);
 
         assertThat(next(browser2)).isEqualTo(new SeatUpdate(seat, SeatState.HELD));
         assertThat(next(browser2)).isEqualTo(new SeatUpdate(seat, SeatState.SOLD));

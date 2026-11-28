@@ -1,7 +1,14 @@
 package com.devisri.seatlock.config;
 
+import java.io.IOException;
 import java.time.Clock;
 import java.util.List;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.devisri.seatlock.hold.HoldStoreConfig;
 import com.devisri.seatlock.ratelimit.InMemoryRateLimiter;
@@ -42,6 +49,31 @@ public class WebConfig {
 
         FilterRegistrationBean<CorsFilter> registration = new FilterRegistrationBean<>(new CorsFilter(source));
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return registration;
+    }
+
+    /**
+     * Safe defaults on every response: browsers must not guess content types (nosniff), the API can't be framed by
+     * other sites (clickjacking), no full URLs leak in Referer headers, and HTTPS is remembered for a year.
+     */
+    @Bean
+    public FilterRegistrationBean<OncePerRequestFilter> securityHeaders() {
+        OncePerRequestFilter filter = new OncePerRequestFilter() {
+            @Override
+            protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                    throws ServletException, IOException {
+                response.setHeader("X-Content-Type-Options", "nosniff");
+                response.setHeader("X-Frame-Options", "DENY");
+                response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+                response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+                if (request.isSecure()) {
+                    response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+                }
+                chain.doFilter(request, response);
+            }
+        };
+        FilterRegistrationBean<OncePerRequestFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
 

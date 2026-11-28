@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import App from './App.jsx';
-import { mockApi } from './test/mockApi.js';
+import { health, mockApi, MOVIES } from './test/mockApi.js';
 
 vi.mock('./lib/live.js', () => ({ useSeatUpdates: () => 'live' }));
 
@@ -14,48 +15,61 @@ function renderAt(path) {
   );
 }
 
-const SHOWS = [
-  { id: 1, title: 'Midnight Jazz Session', venue: 'Blue Room', startsAt: '2030-01-02T15:30:00Z', totalSeats: 96, availableSeats: 90, priceFromCents: 2000 },
-  { id: 2, title: 'Indie Rock Live', venue: 'The Warehouse', startsAt: '2030-01-08T14:30:00Z', totalSeats: 96, availableSeats: 0, priceFromCents: 2000 },
-];
-
-describe('App', () => {
-  it('lists upcoming shows with seats left and the lowest price', async () => {
-    mockApi([
-      ['GET', /^\/actuator\/health$/, () => ({ body: { status: 'UP' } })],
-      ['GET', /^\/api\/shows$/, () => ({ body: SHOWS })],
-    ]);
+describe('Home page', () => {
+  it('features the top-rated film and lists now showing and coming soon', async () => {
+    mockApi([health, ['GET', /^\/api\/movies$/, () => ({ body: MOVIES })]]);
 
     renderAt('/');
 
-    expect(await screen.findByRole('heading', { name: 'Midnight Jazz Session' })).toBeInTheDocument();
-    expect(screen.getByText('90 of 96 seats left')).toBeInTheDocument();
-    expect(screen.getByText('From $20.00')).toBeInTheDocument();
-    expect(screen.getAllByText('Sold out').length).toBeGreaterThan(0);
-    expect(screen.getByRole('link', { name: /Midnight Jazz Session/ })).toHaveAttribute('href', '/shows/1');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Orbit Nine' })).toBeInTheDocument();
+    const nowShowing = screen.getByRole('region', { name: 'Now showing' });
+    expect(within(nowShowing).getByRole('link', { name: /Chai & Chaos/ })).toHaveAttribute('href', '/movies/chai-and-chaos');
+    const comingSoon = screen.getByRole('region', { name: 'Coming soon' });
+    expect(within(comingSoon).getByRole('link', { name: /Paper Kites/ })).toBeInTheDocument();
     expect(await screen.findByText('API online')).toBeInTheDocument();
+  });
+
+  it('filters by search and by language', async () => {
+    mockApi([health, ['GET', /^\/api\/movies$/, () => ({ body: MOVIES })]]);
+    renderAt('/');
+    const nowShowing = await screen.findByRole('region', { name: 'Now showing' });
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search movies' }), 'comedy');
+    expect(within(nowShowing).queryByRole('link', { name: /Orbit Nine/ })).not.toBeInTheDocument();
+    expect(within(nowShowing).getByRole('link', { name: /Chai & Chaos/ })).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search movies' }));
+    await userEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(within(nowShowing).getByRole('link', { name: /Orbit Nine/ })).toBeInTheDocument();
+    expect(within(nowShowing).queryByRole('link', { name: /Chai & Chaos/ })).not.toBeInTheDocument();
   });
 
   it('explains when the server cannot be reached', async () => {
     mockApi([
       ['GET', /^\/actuator\/health$/, () => ({ status: 503 })],
-      ['GET', /^\/api\/shows$/, () => {
-        throw new TypeError('Failed to fetch');
-      }],
+      ['GET', /^\/api\/movies$/, () => { throw new TypeError('Failed to fetch'); }],
     ]);
 
     renderAt('/');
 
-    expect(await screen.findByText("Couldn't load shows")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load movies")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Try again/ })).toBeInTheDocument();
     expect(await screen.findByText('API offline')).toBeInTheDocument();
   });
 
+  it('shows an error instead of loading forever when the answer is not data', async () => {
+    // What a missing VITE_API_URL looks like: the site's own HTML page comes back with 200.
+    mockApi([['GET', /^\/actuator\/health$/, () => ({ status: 200 })], ['GET', /^\/api\/movies$/, () => ({ status: 200, body: null })]]);
+
+    renderAt('/');
+
+    expect(await screen.findByText(/unexpected response/)).toBeInTheDocument();
+  });
+});
+
+describe('Other pages', () => {
   it('shows an empty state when there are no bookings yet', async () => {
-    mockApi([
-      ['GET', /^\/actuator\/health$/, () => ({ body: { status: 'UP' } })],
-      ['GET', /^\/api\/bookings\/mine$/, () => ({ body: [] })],
-    ]);
+    mockApi([health, ['GET', /^\/api\/bookings\/mine$/, () => ({ body: [] })]]);
 
     renderAt('/bookings');
 
@@ -63,7 +77,7 @@ describe('App', () => {
   });
 
   it('has a not-found page', () => {
-    mockApi([['GET', /^\/actuator\/health$/, () => ({ body: { status: 'UP' } })]]);
+    mockApi([health]);
 
     renderAt('/nowhere');
 

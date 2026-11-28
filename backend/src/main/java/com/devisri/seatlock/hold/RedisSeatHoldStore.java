@@ -41,6 +41,25 @@ public class RedisSeatHoldStore implements SeatHoldStore {
             return 0
             """, Long.class);
 
+    /**
+     * KEYS = every seat of the selection, ARGV[1] guest id, ARGV[2] value, ARGV[3] hold time in ms.
+     * First check all seats; only if none is held by someone else, set them all. Returns 0 when locked, otherwise
+     * the 1-based position of the first seat that was taken. Redis runs the whole script as one step.
+     */
+    private static final RedisScript<Long> HOLD_ALL = RedisScript.of("""
+            local mine = ARGV[1] .. '|'
+            for i = 1, #KEYS do
+              local current = redis.call('GET', KEYS[i])
+              if current and string.sub(current, 1, #mine) ~= mine then
+                return i
+              end
+            end
+            for i = 1, #KEYS do
+              redis.call('SET', KEYS[i], ARGV[2], 'PX', ARGV[3])
+            end
+            return 0
+            """, Long.class);
+
     /** KEYS[1] seat key, ARGV[1] guest id. Deletes the key only if this guest holds it. */
     private static final RedisScript<Long> RELEASE = RedisScript.of("""
             local current = redis.call('GET', KEYS[1])
@@ -64,6 +83,17 @@ public class RedisSeatHoldStore implements SeatHoldStore {
         Long held = redis.execute(HOLD, List.of(key(seatId)),
                 guestId, guestId + "|" + expiresAt.toEpochMilli(), String.valueOf(ttl.toMillis()));
         return held != null && held == 1 ? Optional.of(new Hold(guestId, expiresAt)) : Optional.empty();
+    }
+
+    @Override
+    public LockResult holdAll(List<Long> seatIds, String guestId, Duration ttl) {
+        Instant expiresAt = clock.instant().plus(ttl).truncatedTo(ChronoUnit.MILLIS);
+        Long taken = redis.execute(HOLD_ALL, seatIds.stream().map(RedisSeatHoldStore::key).toList(),
+                guestId, guestId + "|" + expiresAt.toEpochMilli(), String.valueOf(ttl.toMillis()));
+        if (taken == null) {
+            throw new IllegalStateException("Redis returned no result for the lock script");
+        }
+        return taken == 0 ? new LockResult(expiresAt, null) : new LockResult(null, seatIds.get(taken.intValue() - 1));
     }
 
     @Override

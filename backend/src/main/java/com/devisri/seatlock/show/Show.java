@@ -27,6 +27,13 @@ public class Show {
     @Column(name = "starts_at", nullable = false)
     private Instant startsAt;
 
+    /** The film shown; empty only for version-1 shows created before the catalog existed. */
+    @Column(name = "movie_id")
+    private Long movieId;
+
+    @Column(name = "screen_id")
+    private Long screenId;
+
     protected Show() {
         // for JPA
     }
@@ -35,6 +42,21 @@ public class Show {
         this.title = title;
         this.venue = venue;
         this.startsAt = startsAt;
+    }
+
+    /** A catalog show: title and venue are copied for the ticket, so a ticket never changes afterwards. */
+    public Show(String title, String venue, Instant startsAt, long movieId, long screenId) {
+        this(title, venue, startsAt);
+        this.movieId = movieId;
+        this.screenId = screenId;
+    }
+
+    public Long getMovieId() {
+        return movieId;
+    }
+
+    public Long getScreenId() {
+        return screenId;
     }
 
     public Long getId() {

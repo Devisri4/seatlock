@@ -22,13 +22,16 @@ abstract class SchemaRulesTest {
     @BeforeEach
     void oneShowWithTwoSeats() {
         // H2 does not always roll back a test after a constraint error, so start from empty tables.
+        jdbc.update("delete from tickets");
+        jdbc.update("delete from payment_events");
+        jdbc.update("delete from payments");
         jdbc.update("delete from booking_seats");
         jdbc.update("delete from bookings");
         jdbc.update("delete from seats");
         jdbc.update("delete from shows");
         jdbc.update("insert into shows (id, title, venue, starts_at) values (1, 'Demo Show', 'Hall A', current_timestamp)");
-        jdbc.update("insert into seats (id, show_id, row_label, seat_number, price_cents) values (10, 1, 'A', 1, 2500)");
-        jdbc.update("insert into seats (id, show_id, row_label, seat_number, price_cents) values (11, 1, 'A', 2, 2500)");
+        jdbc.update("insert into seats (id, show_id, row_label, seat_number, price_paise) values (10, 1, 'A', 1, 2500)");
+        jdbc.update("insert into seats (id, show_id, row_label, seat_number, price_paise) values (11, 1, 'A', 2, 2500)");
     }
 
     @Test
@@ -68,7 +71,7 @@ abstract class SchemaRulesTest {
     @Test
     void aShowCannotHaveTheSameSeatTwice() {
         assertThatThrownBy(() -> jdbc.update(
-                "insert into seats (id, show_id, row_label, seat_number, price_cents) values (12, 1, 'A', 1, 2500)"))
+                "insert into seats (id, show_id, row_label, seat_number, price_paise) values (12, 1, 'A', 1, 2500)"))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -78,8 +81,59 @@ abstract class SchemaRulesTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    void aBookingReferenceIsUnique() {
+        booking(100, "key-1");
+
+        // booking 100 already has reference SL-100
+        assertThatThrownBy(() -> jdbc.update("insert into bookings (id, show_id, guest_id, idempotency_key, total_paise, "
+                + "created_at, booking_reference, updated_at) "
+                + "values (102, 1, 'g', 'key-9', 1, current_timestamp, 'SL-100', current_timestamp)"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void bookingStatusMustBeKnown() {
+        booking(100, "key-1");
+
+        assertThatThrownBy(() -> jdbc.update("update bookings set status = 'MAYBE' where id = 100"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theSameGatewayPaymentCanBeRecordedOnlyOnce() {
+        booking(100, "key-1");
+        booking(101, "key-2");
+        payment(100, "order_1", "pay_1");
+
+        assertThatThrownBy(() -> payment(101, "order_2", "pay_1")).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aBookingHasOnlyOnePaymentOrder() {
+        booking(100, "key-1");
+        payment(100, "order_1", null);
+
+        assertThatThrownBy(() -> payment(100, "order_2", null)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aWebhookEventIsStoredOnlyOnce() {
+        String insert = "insert into payment_events (event_id, event_type, received_at) values ('evt_1', 'payment.captured', current_timestamp)";
+        jdbc.update(insert);
+
+        assertThatThrownBy(() -> jdbc.update(insert)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     private void booking(long id, String idempotencyKey) {
-        jdbc.update("insert into bookings (id, show_id, guest_id, idempotency_key, total_cents, created_at) "
-                + "values (?, 1, 'guest-1', ?, 2500, current_timestamp)", id, idempotencyKey);
+        jdbc.update("insert into bookings (id, show_id, guest_id, idempotency_key, total_paise, created_at, "
+                + "booking_reference, updated_at) values (?, 1, 'guest-1', ?, 2500, current_timestamp, ?, current_timestamp)",
+                id, idempotencyKey, "SL-" + id);
+    }
+
+    private void payment(long bookingId, String orderId, String paymentId) {
+        jdbc.update("insert into payments (booking_id, gateway, gateway_order_id, gateway_payment_id, amount_paise, "
+                + "currency, status, created_at, updated_at) values (?, 'SIMULATED', ?, ?, 2500, 'INR', 'CREATED', "
+                + "current_timestamp, current_timestamp)", bookingId, orderId, paymentId);
     }
 }

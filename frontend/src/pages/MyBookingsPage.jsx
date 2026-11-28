@@ -1,27 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw, Ticket } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { useLoad } from '../lib/useLoad.js';
 import TicketCard from '../components/TicketCard.jsx';
-import { EmptyState, PageHeader, primaryButtonClass, secondaryButtonClass, Skeleton } from '../components/ui.jsx';
+import { EmptyState, PageHeader, Skeleton } from '../components/ui.jsx';
 
 export default function MyBookingsPage() {
-  const [bookings, setBookings] = useState(null);
-  const [error, setError] = useState(null);
-
-  const load = useCallback(() => {
-    setError(null);
-    api.myBookings().then(setBookings).catch(setError);
-  }, []);
-
-  useEffect(load, [load]);
+  const { data: bookings, error, reload } = useLoad(() => api.myBookings(), []);
 
   return (
-    <>
+    <div className="mx-auto max-w-4xl">
       <PageHeader
         eyebrow="Your tickets"
         title="My bookings"
-        description="Bookings are saved for this browser. No account needed."
+        description="Bookings made in this browser. On another device, use Find booking with your reference and email."
       />
 
       {error ? (
@@ -29,11 +21,7 @@ export default function MyBookingsPage() {
           icon={Ticket}
           title="Couldn't load your bookings"
           text={error.message}
-          action={
-            <button type="button" onClick={load} className={secondaryButtonClass}>
-              <RefreshCw className="h-4 w-4" aria-hidden="true" /> Try again
-            </button>
-          }
+          action={<button type="button" onClick={reload} className="btn-secondary"><RefreshCw className="h-4 w-4" aria-hidden="true" /> Try again</button>}
         />
       ) : bookings === null ? (
         <div className="space-y-4" role="status" aria-label="Loading bookings">
@@ -41,23 +29,16 @@ export default function MyBookingsPage() {
           <Skeleton className="h-40 w-full rounded-2xl" />
         </div>
       ) : bookings.length === 0 ? (
-        <EmptyState
-          icon={Ticket}
-          title="No bookings yet"
-          text="When you pay for seats, your tickets show up here."
-          action={
-            <Link to="/" className={primaryButtonClass}>
-              Browse shows
-            </Link>
-          }
-        />
+        <EmptyState icon={Ticket} title="No bookings yet" text="When you book seats, your tickets show up here." action={<Link to="/" className="btn-primary">Browse movies</Link>} />
       ) : (
         <div className="space-y-4">
           {bookings.map((booking) => (
-            <TicketCard key={booking.id} booking={booking} />
+            <Link key={booking.reference} to={`/bookings/${booking.reference}`} className="block rounded-2xl transition hover:ring-1 hover:ring-brand-400/50">
+              <TicketCard booking={booking} showQr={false} />
+            </Link>
           ))}
         </div>
       )}
-    </>
+    </div>
   );
 }
