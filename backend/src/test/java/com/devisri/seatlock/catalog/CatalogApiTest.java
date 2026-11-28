@@ -16,7 +16,6 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static com.devisri.seatlock.FixedClock.NOW;
@@ -147,16 +146,23 @@ abstract class CatalogApiTest {
     }
 
     @Test
-    @DirtiesContext // changes the catalog; later tests get a fresh one
     void eachNightANewDayIsAddedAndOldUnbookedShowsAreRemoved() {
-        seederAt(Clock.fixed(NOW.plus(Duration.ofDays(1)), ZoneOffset.UTC)).refresh();
-        assertThat(shows.count()).as("one new day").isEqualTo(SCREENS * SHOWS_PER_SCREEN_PER_DAY * (DAYS + 1));
+        try {
+            seederAt(Clock.fixed(NOW.plus(Duration.ofDays(1)), ZoneOffset.UTC)).refresh();
+            assertThat(shows.count()).as("one new day").isEqualTo(SCREENS * SHOWS_PER_SCREEN_PER_DAY * (DAYS + 1));
 
-        seederAt(Clock.fixed(NOW.plus(Duration.ofDays(4)), ZoneOffset.UTC)).refresh();
+            seederAt(Clock.fixed(NOW.plus(Duration.ofDays(4)), ZoneOffset.UTC)).refresh();
 
-        assertThat(jdbc.queryForObject("select min(starts_at) from shows", java.sql.Timestamp.class).toInstant())
-                .as("shows that ended over two days ago are gone").isAfter(NOW.plus(Duration.ofDays(1)));
-        assertThat(movies.count()).as("the films stay").isEqualTo(8);
+            assertThat(jdbc.queryForObject("select min(starts_at) from shows", java.sql.Timestamp.class).toInstant())
+                    .as("shows that ended over two days ago are gone").isAfter(NOW.plus(Duration.ofDays(1)));
+            assertThat(movies.count()).as("the films stay").isEqualTo(8);
+        } finally {
+            // Put the catalog back as the other tests expect it. (On H2 each context has its own database, but the
+            // Postgres container is shared, so leftovers would show up in the next test.)
+            jdbc.update("delete from seats");
+            jdbc.update("delete from shows");
+            seederAt(Clock.fixed(NOW, ZoneOffset.UTC)).refresh();
+        }
     }
 
     private CatalogSeeder seederAt(Clock clock) {
