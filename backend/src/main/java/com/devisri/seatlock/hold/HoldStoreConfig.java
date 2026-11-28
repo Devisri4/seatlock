@@ -30,7 +30,7 @@ public class HoldStoreConfig {
     @Bean
     @Conditional(RedisConfigured.class)
     public LettuceConnectionFactory redisConnectionFactory(HoldProperties properties) {
-        RedisURI uri = RedisURI.create(properties.redisUrl().strip());
+        RedisURI uri = parse(properties.redisUrl());
         LettuceClientConfiguration.LettuceClientConfigurationBuilder client = LettuceClientConfiguration.builder()
                 .commandTimeout(Duration.ofSeconds(3));
         if (uri.isSsl()) {
@@ -55,6 +55,24 @@ public class HoldStoreConfig {
     @Conditional(NoRedisConfigured.class)
     public SeatHoldStore inMemorySeatHoldStore(Clock clock) {
         return new InMemorySeatHoldStore(clock);
+    }
+
+    /**
+     * Reads REDIS_URL. The address contains the password, so a bad value is reported WITHOUT echoing it
+     * (and without the parser's exception, whose message would print it into the server log).
+     */
+    static RedisURI parse(String url) {
+        String value = url.strip();
+        String problem = "REDIS_URL is not a valid redis:// or rediss:// address. Paste only the address itself, "
+                + "without quotes or a 'REDIS_URL=' prefix.";
+        if (!value.startsWith("redis://") && !value.startsWith("rediss://")) {
+            throw new IllegalArgumentException(problem);
+        }
+        try {
+            return RedisURI.create(value);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException(problem);
+        }
     }
 
     /** Host, port, user and password out of a redis:// or rediss:// URL. */

@@ -1,7 +1,9 @@
 package com.devisri.seatlock.hold;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -17,6 +19,20 @@ public interface SeatHoldStore {
      * @return the hold if this guest now has the seat, empty if someone else holds it
      */
     Optional<Hold> hold(long seatId, String guestId, Duration ttl);
+
+    /**
+     * Holds ALL these seats for the guest, or none of them: if any seat is held by someone else nothing changes,
+     * so there is never a half-locked selection to clean up. Seats the guest already holds get a fresh timer.
+     */
+    LockResult holdAll(List<Long> seatIds, String guestId, Duration ttl);
+
+    /** Either every seat is now held until {@code expiresAt}, or {@code takenSeatId} says which seat was taken. */
+    record LockResult(Instant expiresAt, Long takenSeatId) {
+
+        public boolean locked() {
+            return takenSeatId == null;
+        }
+    }
 
     /** Releases the seat only if this guest holds it. Returns true if a hold was removed. */
     boolean release(long seatId, String guestId);

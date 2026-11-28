@@ -35,6 +35,61 @@ public class HoldService {
         this.expiryWatcher = expiryWatcher;
     }
 
+    /** The seats a guest locked for checkout and when the lock runs out (the page shows a countdown). */
+    public record LockView(List<Long> seatIds, Instant expiresAt) {
+    }
+
+    /**
+     * Locks the guest's whole selection for checkout: all seats or none (409 naming the seat someone else has).
+     * Any other seats this guest held for the show are let go, so changing the selection just works.
+     */
+    public LockView lock(long showId, List<Long> requestedSeatIds, UUID guestId) {
+        List<Long> seatIds = requestedSeatIds.stream().distinct().sorted().toList();
+        List<Seat> wanted = seatIds.stream().map(id -> seatInShow(showId, id)).toList();
+        for (Seat seat : wanted) {
+            if (seat.getStatus() == SeatStatus.SOLD) {
+                throw new SeatUnavailableException("Seat " + label(seat) + " is already sold");
+            }
+        }
+        String guest = guestId.toString();
+        SeatHoldStore.LockResult result = store.holdAll(seatIds, guest, properties.duration());
+        if (!result.locked()) {
+            String taken = wanted.stream().filter(s -> s.getId().equals(result.takenSeatId())).map(HoldService::label)
+                    .findFirst().orElse("one of these seats");
+            throw new SeatUnavailableException("Seat " + taken + " was just taken by someone else");
+        }
+        // Same check-after-lock as for single holds: a seat may have been sold a moment before we locked it.
+        List<Seat> soldMeanwhile = seats.findAllById(seatIds).stream().filter(s -> s.getStatus() == SeatStatus.SOLD).toList();
+        if (!soldMeanwhile.isEmpty()) {
+            seatIds.forEach(id -> store.release(id, guest));
+            throw new SeatUnavailableException("Seat " + label(soldMeanwhile.get(0)) + " is already sold");
+        }
+
+        for (Long seatId : seatIds) {
+            events.seatChanged(showId, seatId, SeatState.HELD);
+            expiryWatcher.watch(showId, seatId, properties.duration());
+        }
+        List<Long> others = seats.findByShowIdOrderByRowLabelAscSeatNumberAsc(showId).stream()
+                .map(Seat::getId).filter(id -> !seatIds.contains(id)).toList();
+        for (var held : store.holds(others).entrySet()) {
+            if (held.getValue().guestId().equals(guest) && store.release(held.getKey(), guest)) {
+                events.seatChanged(showId, held.getKey(), SeatState.AVAILABLE);
+            }
+        }
+        return new LockView(seatIds, result.expiresAt());
+    }
+
+    /** Lets go of every seat this guest holds for the show (the guest left checkout). */
+    public void releaseAll(long showId, UUID guestId) {
+        String guest = guestId.toString();
+        List<Long> showSeats = seats.findByShowIdOrderByRowLabelAscSeatNumberAsc(showId).stream().map(Seat::getId).toList();
+        for (var held : store.holds(showSeats).entrySet()) {
+            if (held.getValue().guestId().equals(guest) && store.release(held.getKey(), guest)) {
+                events.seatChanged(showId, held.getKey(), SeatState.AVAILABLE);
+            }
+        }
+    }
+
     /** Holds the seat for this guest for 5 minutes, or explains why not (409). Holding it again restarts the timer. */
     public HoldView hold(long showId, long seatId, UUID guestId) {
         Seat seat = seatInShow(showId, seatId);

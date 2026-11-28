@@ -11,7 +11,13 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import com.devisri.seatlock.catalog.CinemaRepository;
+import com.devisri.seatlock.catalog.MovieRepository;
+import com.devisri.seatlock.catalog.Screen;
+import com.devisri.seatlock.catalog.ScreenRepository;
 import com.devisri.seatlock.hold.Hold;
+import com.devisri.seatlock.show.ShowDtos.CinemaBrief;
+import com.devisri.seatlock.show.ShowDtos.MovieBrief;
 import com.devisri.seatlock.hold.SeatHoldStore;
 import com.devisri.seatlock.show.SeatRepository.SeatStats;
 import com.devisri.seatlock.show.ShowDtos.SeatRow;
@@ -28,12 +34,19 @@ public class ShowService {
     private final ShowRepository shows;
     private final SeatRepository seats;
     private final SeatHoldStore holdStore;
+    private final MovieRepository movies;
+    private final ScreenRepository screens;
+    private final CinemaRepository cinemas;
     private final Clock clock;
 
-    public ShowService(ShowRepository shows, SeatRepository seats, SeatHoldStore holdStore, Clock clock) {
+    public ShowService(ShowRepository shows, SeatRepository seats, SeatHoldStore holdStore, MovieRepository movies,
+                       ScreenRepository screens, CinemaRepository cinemas, Clock clock) {
         this.shows = shows;
         this.seats = seats;
         this.holdStore = holdStore;
+        this.movies = movies;
+        this.screens = screens;
+        this.cinemas = cinemas;
         this.clock = clock;
     }
 
@@ -50,7 +63,7 @@ public class ShowService {
             return new ShowSummary(show.getId(), show.getTitle(), show.getVenue(), show.getStartsAt(),
                     s == null ? 0 : s.totalSeats(),
                     s == null ? 0 : s.availableSeats(),
-                    s == null ? 0 : s.priceFromCents());
+                    s == null ? 0 : s.priceFromPaise());
         }).toList();
     }
 
@@ -71,9 +84,20 @@ public class ShowService {
                     : hold != null ? SeatState.HELD : SeatState.AVAILABLE;
             boolean heldByYou = state == SeatState.HELD && hold.guestId().equals(guest);
             byRow.computeIfAbsent(seat.getRowLabel(), row -> new ArrayList<>())
-                    .add(new SeatView(seat.getId(), seat.getSeatNumber(), seat.getPriceCents(), state, heldByYou));
+                    .add(new SeatView(seat.getId(), seat.getSeatNumber(), seat.getPricePaise(), seat.getSeatType(),
+                            state, heldByYou));
         }
         List<SeatRow> rows = byRow.entrySet().stream().map(e -> new SeatRow(e.getKey(), e.getValue())).toList();
-        return new ShowDetail(show.getId(), show.getTitle(), show.getVenue(), show.getStartsAt(), rows);
+
+        MovieBrief movie = show.getMovieId() == null ? null : movies.findById(show.getMovieId())
+                .map(m -> new MovieBrief(m.getSlug(), m.getTitle(), m.getCertificate(), m.getLanguage(),
+                        m.getDurationMinutes(), m.getPosterStyle()))
+                .orElse(null);
+        Screen screen = show.getScreenId() == null ? null : screens.findById(show.getScreenId()).orElse(null);
+        CinemaBrief cinema = screen == null ? null : cinemas.findById(screen.getCinemaId())
+                .map(c -> new CinemaBrief(c.getName(), c.getArea(), c.getCity(), c.getAddress()))
+                .orElse(null);
+        return new ShowDetail(show.getId(), show.getTitle(), show.getVenue(), show.getStartsAt(), movie, cinema,
+                screen == null ? null : screen.getName(), rows);
     }
 }

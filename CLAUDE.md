@@ -12,12 +12,16 @@ status column when a step is finished.
   commit messages or PR descriptions.
 - Free tools only. Never commit keys — they come from environment variables / git-ignored `.env`.
 - Keep this project fully separate from any employer code.
+- Devi's other projects (Downloads\vehicle-store, Downloads\ECOMMERCE-APP, Downloads\reposcout) are READ-ONLY
+  references: read them for style and patterns, never change any file in them.
 - Match the style of Devi's RepoScout project (Downloads\reposcout): same stack versions, CI layout,
   Docker + Render setup, README style.
-- UI: professional level, following Devi's vehicle-store design system (Downloads\vehicle-store: Tailwind 3,
-  slate greys, Inter, brand colour scale, `shadow-card` cards, sticky blurred navbar, shared `components/ui.jsx`)
-  plus ECOMMERCE-APP's `@layer components` classes. SeatLock brand is indigo; seat colours are
-  `seat-available` / `seat-held` / `seat-sold` in `frontend/tailwind.config.js`.
+- UI: professional level, built on Devi's vehicle-store design system structure (Downloads\vehicle-store: Tailwind 3,
+  Inter, brand colour scale, `shadow-card` cards, sticky blurred navbar, shared `components/ui.jsx`) plus
+  ECOMMERCE-APP's `@layer components` classes. From Phase 2 the look is a **dark cinematic theme**
+  (black/charcoal, purple + electric-blue accents), decided 2026-11-28. Seat colours live in
+  `frontend/tailwind.config.js` (`seat-*`).
+- Phase 2 (see PLAN.md): stay on Java/Spring Boot (no Node rewrite); payments via Razorpay **test mode** only.
 
 ## Build
 - Company laptop: nothing can be installed. No Node.js and no local Docker.

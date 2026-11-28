@@ -4,8 +4,8 @@ import { Badge } from './ui.jsx';
 
 const STATES = {
   checking: { tone: 'neutral', dot: 'bg-gray-400 animate-pulse', label: 'Connecting…' },
-  up: { tone: 'green', dot: 'bg-emerald-500', label: 'API online' },
-  down: { tone: 'red', dot: 'bg-red-500', label: 'API offline' },
+  up: { tone: 'green', dot: 'bg-emerald-400', label: 'API online' },
+  down: { tone: 'red', dot: 'bg-red-400', label: 'API offline' },
 };
 
 // Small pill in the navbar. The free server sleeps when idle, so this check also wakes it up.

@@ -39,6 +39,9 @@ abstract class ShowApiTest {
 
     @BeforeEach
     void data() {
+        jdbc.update("delete from tickets");
+        jdbc.update("delete from payment_events");
+        jdbc.update("delete from payments");
         jdbc.update("delete from booking_seats");
         jdbc.update("delete from bookings");
         jdbc.update("delete from seats");
@@ -74,7 +77,7 @@ abstract class ShowApiTest {
         assertThat(shows.get(0)).isEqualTo(new ShowSummary(jazz, "Jazz Evening", "Test Hall",
                 Instant.parse("2030-01-03T15:30:00Z"), 5, 4, 2000));
         assertThat(shows.get(1).totalSeats()).isEqualTo(1);
-        assertThat(shows.get(2)).extracting(ShowSummary::totalSeats, ShowSummary::availableSeats, ShowSummary::priceFromCents)
+        assertThat(shows.get(2)).extracting(ShowSummary::totalSeats, ShowSummary::availableSeats, ShowSummary::priceFromPaise)
                 .containsExactly(0L, 0L, 0);
     }
 
@@ -94,7 +97,7 @@ abstract class ShowApiTest {
 
         assertThat(detail.rows().get(0).seats()).extracting(SeatView::status)
                 .containsExactly(SeatState.AVAILABLE, SeatState.SOLD, SeatState.AVAILABLE);
-        assertThat(detail.rows().get(1).seats()).allSatisfy(seat -> assertThat(seat.priceCents()).isEqualTo(2000));
+        assertThat(detail.rows().get(1).seats()).allSatisfy(seat -> assertThat(seat.pricePaise()).isEqualTo(2000));
     }
 
     @Test
@@ -122,8 +125,8 @@ abstract class ShowApiTest {
         return jdbc.queryForObject("select max(id) from shows", Long.class);
     }
 
-    private void seat(long showId, String row, int number, int priceCents, String status) {
-        jdbc.update("insert into seats (show_id, row_label, seat_number, price_cents, status) values (?, ?, ?, ?, ?)",
-                showId, row, number, priceCents, status);
+    private void seat(long showId, String row, int number, int pricePaise, String status) {
+        jdbc.update("insert into seats (show_id, row_label, seat_number, price_paise, status) values (?, ?, ?, ?, ?)",
+                showId, row, number, pricePaise, status);
     }
 }

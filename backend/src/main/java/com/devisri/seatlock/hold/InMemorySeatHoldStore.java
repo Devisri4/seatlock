@@ -5,19 +5,18 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Seat holds in this server's memory, for local runs and tests where no Redis is configured.
- * Same rules as {@link RedisSeatHoldStore}: {@link ConcurrentHashMap#compute} locks the seat's entry
- * while deciding, so two threads can't both take a seat. Only works with a single server.
+ * Seat holds in this server's memory, for local runs and tests where no Redis is configured. Same rules as
+ * {@link RedisSeatHoldStore}; every method is synchronized, which plays the part of Redis running one command
+ * (or one script) at a time. Only works with a single server.
  */
 public class InMemorySeatHoldStore implements SeatHoldStore {
 
-    private final Map<Long, Hold> holds = new ConcurrentHashMap<>();
+    private final Map<Long, Hold> holds = new HashMap<>();
     private final Clock clock;
 
     public InMemorySeatHoldStore(Clock clock) {
@@ -25,30 +24,38 @@ public class InMemorySeatHoldStore implements SeatHoldStore {
     }
 
     @Override
-    public Optional<Hold> hold(long seatId, String guestId, Duration ttl) {
+    public synchronized Optional<Hold> hold(long seatId, String guestId, Duration ttl) {
+        LockResult result = holdAll(List.of(seatId), guestId, ttl);
+        return result.locked() ? Optional.of(new Hold(guestId, result.expiresAt())) : Optional.empty();
+    }
+
+    @Override
+    public synchronized LockResult holdAll(List<Long> seatIds, String guestId, Duration ttl) {
         Instant now = clock.instant();
         holds.values().removeIf(h -> h.isExpiredAt(now)); // Redis drops expired keys by itself; here we tidy up
-        Hold mine = new Hold(guestId, now.plus(ttl));
-        Hold winner = holds.compute(seatId, (id, current) ->
-                current == null || current.isExpiredAt(now) || current.guestId().equals(guestId) ? mine : current);
-        return winner == mine ? Optional.of(mine) : Optional.empty();
-    }
-
-    @Override
-    public boolean release(long seatId, String guestId) {
-        AtomicBoolean removed = new AtomicBoolean();
-        holds.computeIfPresent(seatId, (id, current) -> {
-            if (current.guestId().equals(guestId)) {
-                removed.set(!current.isExpiredAt(clock.instant()));
-                return null;
+        for (Long seatId : seatIds) {
+            Hold current = holds.get(seatId);
+            if (current != null && !current.guestId().equals(guestId)) {
+                return new LockResult(null, seatId);
             }
-            return current;
-        });
-        return removed.get();
+        }
+        Instant expiresAt = now.plus(ttl);
+        seatIds.forEach(seatId -> holds.put(seatId, new Hold(guestId, expiresAt)));
+        return new LockResult(expiresAt, null);
     }
 
     @Override
-    public Map<Long, Hold> holds(Collection<Long> seatIds) {
+    public synchronized boolean release(long seatId, String guestId) {
+        Hold current = holds.get(seatId);
+        if (current == null || !current.guestId().equals(guestId)) {
+            return false;
+        }
+        holds.remove(seatId);
+        return !current.isExpiredAt(clock.instant());
+    }
+
+    @Override
+    public synchronized Map<Long, Hold> holds(Collection<Long> seatIds) {
         Instant now = clock.instant();
         Map<Long, Hold> result = new HashMap<>();
         for (Long seatId : seatIds) {

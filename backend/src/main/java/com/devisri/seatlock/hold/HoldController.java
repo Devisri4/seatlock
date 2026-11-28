@@ -7,7 +7,13 @@ import com.devisri.seatlock.hold.HoldService.HoldView;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -40,6 +46,24 @@ public class HoldController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void release(@PathVariable long showId, @PathVariable long seatId, @RequestHeader(GUEST_HEADER) UUID guestId) {
         service.release(showId, seatId, guestId);
+    }
+
+    /** The selection to lock for checkout. All seats are locked, or none (409). */
+    public record LockRequest(@NotEmpty @Size(max = 10) List<@NotNull Long> seatIds) {
+    }
+
+    /** Lock the whole selection for checkout, for 5 minutes. */
+    @PostMapping("/locks")
+    public HoldService.LockView lock(@PathVariable long showId, @RequestHeader(GUEST_HEADER) UUID guestId,
+                                     @Valid @RequestBody LockRequest request) {
+        return service.lock(showId, request.seatIds(), guestId);
+    }
+
+    /** Let go of every seat this guest holds for the show. */
+    @DeleteMapping("/locks")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void releaseAll(@PathVariable long showId, @RequestHeader(GUEST_HEADER) UUID guestId) {
+        service.releaseAll(showId, guestId);
     }
 
     @GetMapping("/holds/mine")

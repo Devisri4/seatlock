@@ -2,7 +2,9 @@ package com.devisri.seatlock;
 
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.devisri.seatlock.booking.BookingController;
 import com.devisri.seatlock.hold.HoldController;
@@ -15,7 +17,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Small helpers shared by the HTTP tests: fresh tables, a show with seats, and API calls as a guest. */
+/**
+ * Small helpers shared by the HTTP tests: fresh tables, a show with seats, and the checkout flow as a guest
+ * (lock seats -> checkout with details -> pay with the simulated gateway).
+ */
 public final class TestData {
 
     private final JdbcTemplate jdbc;
@@ -27,6 +32,9 @@ public final class TestData {
     }
 
     public void emptyTables() {
+        jdbc.update("delete from tickets");
+        jdbc.update("delete from payment_events");
+        jdbc.update("delete from payments");
         jdbc.update("delete from booking_seats");
         jdbc.update("delete from bookings");
         jdbc.update("delete from seats");
@@ -39,9 +47,9 @@ public final class TestData {
         return jdbc.queryForObject("select max(id) from shows", Long.class);
     }
 
-    public long seat(long showId, String row, int number, int priceCents) {
-        jdbc.update("insert into seats (show_id, row_label, seat_number, price_cents) values (?, ?, ?, ?)",
-                showId, row, number, priceCents);
+    public long seat(long showId, String row, int number, int pricePaise) {
+        jdbc.update("insert into seats (show_id, row_label, seat_number, price_paise) values (?, ?, ?, ?)",
+                showId, row, number, pricePaise);
         return jdbc.queryForObject("select max(id) from seats", Long.class);
     }
 
@@ -49,16 +57,37 @@ public final class TestData {
         return UUID.randomUUID().toString();
     }
 
+    public static String newKey() {
+        return UUID.randomUUID().toString();
+    }
+
     public ResponseEntity<JsonNode> hold(long showId, long seatId, String guest) {
         return call(HttpMethod.PUT, "/api/shows/" + showId + "/seats/" + seatId + "/hold", guest, null, null);
     }
 
-    public ResponseEntity<JsonNode> pay(long showId, String guest, String idempotencyKey, long... seatIds) {
-        StringBuilder body = new StringBuilder("{\"seatIds\":[");
-        for (int i = 0; i < seatIds.length; i++) {
-            body.append(i == 0 ? "" : ",").append(seatIds[i]);
-        }
-        return call(HttpMethod.POST, "/api/shows/" + showId + "/bookings", guest, idempotencyKey, body.append("]}").toString());
+    /** Lock a whole selection for checkout. */
+    public ResponseEntity<JsonNode> lock(long showId, String guest, long... seatIds) {
+        return call(HttpMethod.POST, "/api/shows/" + showId + "/locks", guest, null, "{\"seatIds\":" + ids(seatIds) + "}");
+    }
+
+    /** Checkout (PENDING booking + payment order) for seats the guest locked. */
+    public ResponseEntity<JsonNode> checkout(long showId, String guest, String idempotencyKey, long... seatIds) {
+        return call(HttpMethod.POST, "/api/bookings", guest, idempotencyKey, """
+                {"showId":%d,"seatIds":%s,"name":"Devi Test","email":"devi@example.com","phone":"+91 98765 43210"}"""
+                .formatted(showId, ids(seatIds)));
+    }
+
+    /** Pay for a booking with the simulated gateway (signed like a real Razorpay payment). */
+    public ResponseEntity<JsonNode> pay(String guest, String bookingReference) {
+        return call(HttpMethod.POST, "/api/payments/simulate", guest, null,
+                "{\"bookingReference\":\"" + bookingReference + "\",\"outcome\":\"SUCCESS\"}");
+    }
+
+    /** The whole happy path: lock, checkout, pay. Returns the payment result. */
+    public JsonNode book(long showId, String guest, long... seatIds) {
+        lock(showId, guest, seatIds);
+        String reference = checkout(showId, guest, newKey(), seatIds).getBody().get("booking").get("reference").asText();
+        return pay(guest, reference).getBody();
     }
 
     public ResponseEntity<JsonNode> call(HttpMethod method, String url, String guest, String idempotencyKey, String json) {
@@ -77,5 +106,9 @@ public final class TestData {
 
     public int count(String sql, Object... args) {
         return jdbc.queryForObject(sql, Integer.class, args);
+    }
+
+    private static String ids(long... seatIds) {
+        return Arrays.stream(seatIds).mapToObj(String::valueOf).collect(Collectors.joining(",", "[", "]"));
     }
 }

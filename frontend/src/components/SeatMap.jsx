@@ -1,74 +1,81 @@
-import { Loader2 } from 'lucide-react';
 import { money } from '../lib/format.js';
 
-const SEAT_STYLES = {
-  AVAILABLE: 'border-emerald-400 bg-white text-emerald-700 hover:bg-emerald-50 hover:border-emerald-500 cursor-pointer',
-  MINE: 'border-brand-700 bg-brand-600 text-white shadow-sm ring-2 ring-brand-200 cursor-pointer hover:bg-brand-700',
-  HELD: 'border-amber-300 bg-amber-100 text-amber-700 cursor-not-allowed',
-  SOLD: 'border-gray-200 bg-gray-200 text-gray-400 cursor-not-allowed',
+/** How a seat looks; the legend under the map uses the same colours. */
+const LOOK = {
+  available: 'border-seat-available/70 bg-seat-available/10 text-emerald-200 hover:bg-seat-available/25 cursor-pointer',
+  selected: 'border-seat-selected bg-seat-selected text-white shadow-[0_0_12px_rgba(59,130,246,0.6)] cursor-pointer',
+  locked: 'border-seat-locked/70 bg-seat-locked/20 text-amber-200 cursor-not-allowed',
+  booked: 'border-seat-booked/60 bg-seat-booked/25 text-red-200 cursor-not-allowed',
+  unavailable: 'border-seat-unavailable bg-seat-unavailable/30 text-gray-500 cursor-not-allowed',
 };
 
-const STATE_TEXT = {
-  AVAILABLE: 'available',
-  MINE: 'held by you, click to release',
-  HELD: 'held by someone else',
-  SOLD: 'sold',
+const SPOKEN = {
+  available: 'available',
+  selected: 'selected, click to unselect',
+  locked: 'locked by another customer',
+  booked: 'booked',
+  unavailable: 'unavailable',
 };
 
-export function seatKind(seat) {
-  if (seat.status === 'HELD' && seat.heldByYou) return 'MINE';
-  return seat.status;
-}
+const TYPE_NAME = { STANDARD: 'Standard', PREMIUM: 'Premium', RECLINER: 'Recliner' };
 
 export const LEGEND = [
-  { kind: 'AVAILABLE', label: 'Available' },
-  { kind: 'MINE', label: 'Your seats' },
-  { kind: 'HELD', label: 'Held by others' },
-  { kind: 'SOLD', label: 'Sold' },
+  { kind: 'available', label: 'Available' },
+  { kind: 'selected', label: 'Selected' },
+  { kind: 'locked', label: 'Locked by others' },
+  { kind: 'booked', label: 'Booked' },
 ];
 
+/** The seat's state for this visitor. Seats this guest locked count as their selection. */
+export function seatKind(seat, selected) {
+  if (seat.status === 'SOLD') return 'booked';
+  if (selected.has(seat.id)) return 'selected';
+  if (seat.status === 'HELD' && !seat.heldByYou) return 'locked';
+  return 'available';
+}
+
 /**
- * The seat map: one line per row, front row (A) nearest the stage. Only available seats and your own
- * held seats can be clicked; the rest are shown but disabled.
+ * The seat map: rows A..J from the screen, an aisle in the middle, recliners drawn wider.
+ * Only available and selected seats can be clicked; the page decides what a click does.
  */
-export default function SeatMap({ rows, onSeatClick, busySeatId }) {
+export default function SeatMap({ rows, selected, onToggle, disabled = false }) {
   return (
     <div className="overflow-x-auto pb-2">
       <div className="mx-auto w-max min-w-full">
-        <div className="mx-auto mb-8 max-w-md">
-          <div className="h-2 rounded-full bg-gradient-to-r from-brand-200 via-brand-500 to-brand-200" aria-hidden="true" />
-          <p className="mt-2 text-center text-xs font-semibold uppercase tracking-[0.3em] text-gray-400">Stage</p>
+        <div className="mx-auto mb-10 max-w-lg" aria-hidden="true">
+          <div className="h-2 rounded-[100%] bg-gradient-to-r from-transparent via-accent-300 to-transparent shadow-[0_8px_30px_rgba(56,189,248,0.45)]" />
+          <p className="mt-3 text-center text-[11px] font-semibold uppercase tracking-[0.4em] text-gray-500">Screen this way</p>
         </div>
 
-        <div className="space-y-1.5 sm:space-y-2">
+        <div className="space-y-2">
           {rows.map((row) => (
             <div key={row.label} className="flex items-center justify-center gap-2 sm:gap-3">
-              <span className="w-4 text-center text-xs font-semibold text-gray-400">{row.label}</span>
+              <span className="w-4 text-center text-xs font-semibold text-gray-500">{row.label}</span>
               <div className="flex gap-1 sm:gap-1.5">
                 {row.seats.map((seat, index) => {
-                  const kind = seatKind(seat);
-                  const clickable = kind === 'AVAILABLE' || kind === 'MINE';
-                  const busy = busySeatId === seat.id;
+                  const kind = seatKind(seat, selected);
+                  const clickable = !disabled && (kind === 'available' || kind === 'selected');
                   const aisle = index === Math.floor(row.seats.length / 2) - 1;
+                  const wide = seat.seatType === 'RECLINER';
                   return (
                     <button
                       key={seat.id}
                       type="button"
-                      disabled={!clickable || busy}
-                      onClick={() => onSeatClick(seat, row.label)}
-                      aria-label={`Seat ${row.label}${seat.number}, ${money(seat.priceCents)}, ${STATE_TEXT[kind]}`}
-                      aria-pressed={kind === 'MINE'}
-                      title={`${row.label}${seat.number} · ${money(seat.priceCents)}`}
-                      className={`flex h-6 w-6 items-center justify-center rounded-t-lg rounded-b-md border text-[10px] font-semibold transition sm:h-8 sm:w-8 sm:text-xs ${
-                        SEAT_STYLES[kind]
-                      } ${aisle ? 'mr-3 sm:mr-5' : ''}`}
+                      disabled={!clickable}
+                      onClick={() => onToggle(seat, row.label)}
+                      aria-label={`Seat ${row.label}${seat.number}, ${TYPE_NAME[seat.seatType] ?? 'Standard'}, ${money(seat.pricePaise)}, ${SPOKEN[kind]}`}
+                      aria-pressed={kind === 'selected'}
+                      title={`${row.label}${seat.number} · ${TYPE_NAME[seat.seatType] ?? 'Standard'} · ${money(seat.pricePaise)}`}
+                      className={`flex h-7 items-center justify-center rounded-t-lg rounded-b border text-[10px] font-semibold transition sm:h-8 sm:text-xs ${
+                        wide ? 'w-10 sm:w-12' : 'w-7 sm:w-8'
+                      } ${LOOK[kind]} ${aisle ? 'mr-4 sm:mr-6' : ''}`}
                     >
-                      {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : seat.number}
+                      {seat.number}
                     </button>
                   );
                 })}
               </div>
-              <span className="w-4 text-center text-xs font-semibold text-gray-400">{row.label}</span>
+              <span className="w-4 text-center text-xs font-semibold text-gray-500">{row.label}</span>
             </div>
           ))}
         </div>
@@ -79,10 +86,10 @@ export default function SeatMap({ rows, onSeatClick, busySeatId }) {
 
 export function SeatLegend() {
   return (
-    <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-600" aria-label="Seat colours">
+    <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-400" aria-label="Seat colours">
       {LEGEND.map(({ kind, label }) => (
         <li key={kind} className="flex items-center gap-2">
-          <span className={`h-4 w-4 rounded-t-md rounded-b-sm border ${SEAT_STYLES[kind].split(' cursor')[0]}`} aria-hidden="true" />
+          <span className={`h-4 w-4 rounded-t-md rounded-b-sm border ${LOOK[kind].replace(/cursor-\S+|hover:\S+|shadow-\S+/g, '')}`} aria-hidden="true" />
           {label}
         </li>
       ))}
@@ -90,18 +97,11 @@ export function SeatLegend() {
   );
 }
 
-/** "A–B $45.00 · C–F $30.00 · G–H $20.00" worked out from the seat map itself. */
-export function priceTiers(rows) {
-  const tiers = [];
-  for (const row of rows) {
-    const price = row.seats[0]?.priceCents;
-    if (price === undefined) continue;
-    const last = tiers[tiers.length - 1];
-    if (last && last.price === price) {
-      last.to = row.label;
-    } else {
-      tiers.push({ price, from: row.label, to: row.label });
-    }
-  }
-  return tiers.map((t) => ({ rows: t.from === t.to ? t.from : `${t.from}–${t.to}`, price: money(t.price) }));
+/** "Recliner ₹400 · Premium ₹250 · Standard ₹180" from the seats themselves. */
+export function priceList(rows) {
+  const prices = new Map();
+  rows.forEach((row) => row.seats.forEach((s) => prices.set(s.seatType ?? 'STANDARD', s.pricePaise)));
+  return ['RECLINER', 'PREMIUM', 'STANDARD']
+    .filter((type) => prices.has(type))
+    .map((type) => ({ type: TYPE_NAME[type], price: money(prices.get(type)) }));
 }

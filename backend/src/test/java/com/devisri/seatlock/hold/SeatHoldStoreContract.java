@@ -115,6 +115,58 @@ abstract class SeatHoldStoreContract {
     }
 
     @Test
+    void aSelectionIsLockedCompletelyOrNotAtAll() {
+        store.hold(seat + 1, bob, FIVE_MINUTES);
+
+        SeatHoldStore.LockResult result = store.holdAll(List.of(seat, seat + 1, seat + 2), alice, FIVE_MINUTES);
+
+        assertThat(result.locked()).isFalse();
+        assertThat(result.takenSeatId()).isEqualTo(seat + 1);
+        assertThat(store.holds(List.of(seat, seat + 2))).as("no half-locked seats left behind").isEmpty();
+    }
+
+    @Test
+    void lockingASelectionThatIncludesYourOwnSeatsWorksAndRestartsTheirTimer() {
+        Hold earlier = store.hold(seat, alice, FIVE_MINUTES).orElseThrow();
+
+        SeatHoldStore.LockResult result = store.holdAll(List.of(seat, seat + 1), alice, FIVE_MINUTES);
+
+        assertThat(result.locked()).isTrue();
+        assertThat(store.holds(List.of(seat, seat + 1)).values()).allSatisfy(h -> {
+            assertThat(h.guestId()).isEqualTo(alice);
+            assertThat(h.expiresAt()).isEqualTo(result.expiresAt()).isAfterOrEqualTo(earlier.expiresAt());
+        });
+    }
+
+    @Test
+    void when50GuestsLockOverlappingSelectionsAtOnceNoSeatEverHasTwoOwners() throws Exception {
+        int guests = 50;
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(guests);
+        try {
+            List<Future<Optional<List<Long>>>> results = IntStream.range(0, guests).mapToObj(i -> pool.submit(() -> {
+                // Half want seats 0+1, half want 1+2: they all overlap on seat 1.
+                List<Long> wanted = i % 2 == 0 ? List.of(seat, seat + 1) : List.of(seat + 1, seat + 2);
+                String guest = "guest-" + i;
+                go.await();
+                return store.holdAll(wanted, guest, FIVE_MINUTES).locked() ? Optional.of(wanted) : Optional.<List<Long>>empty();
+            })).toList();
+            go.countDown();
+
+            List<List<Long>> winners = new java.util.ArrayList<>();
+            for (Future<Optional<List<Long>>> result : results) {
+                result.get().ifPresent(winners::add);
+            }
+            assertThat(winners).as("seat 1 can only go to one selection").hasSize(1);
+            Map<Long, Hold> held = store.holds(List.of(seat, seat + 1, seat + 2));
+            assertThat(held.keySet()).containsExactlyInAnyOrderElementsOf(winners.get(0));
+            assertThat(held.values().stream().map(Hold::guestId).distinct()).hasSize(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void when50GuestsClickTheSameSeatAtOnceExactlyOneGetsIt() throws Exception {
         int guests = 50;
         CountDownLatch go = new CountDownLatch(1);

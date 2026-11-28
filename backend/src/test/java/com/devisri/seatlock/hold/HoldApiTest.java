@@ -49,6 +49,9 @@ class HoldApiTest {
 
     @BeforeEach
     void data() {
+        jdbc.update("delete from tickets");
+        jdbc.update("delete from payment_events");
+        jdbc.update("delete from payments");
         jdbc.update("delete from booking_seats");
         jdbc.update("delete from bookings");
         jdbc.update("delete from seats");
@@ -188,7 +191,7 @@ class HoldApiTest {
     }
 
     private long insertSeat(long showId, int number, String status) {
-        jdbc.update("insert into seats (show_id, row_label, seat_number, price_cents, status) values (?, 'A', ?, 3000, ?)",
+        jdbc.update("insert into seats (show_id, row_label, seat_number, price_paise, status) values (?, 'A', ?, 3000, ?)",
                 showId, number, status);
         return jdbc.queryForObject("select max(id) from seats", Long.class);
     }

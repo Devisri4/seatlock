@@ -31,8 +31,8 @@ public class Seat {
     @Column(name = "seat_number", nullable = false)
     private int seatNumber;
 
-    @Column(name = "price_cents", nullable = false)
-    private int priceCents;
+    @Column(name = "price_paise", nullable = false)
+    private int pricePaise;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -40,6 +40,14 @@ public class Seat {
 
     @Version
     private long version;
+
+    /** STANDARD, PREMIUM or RECLINER, copied from the screen's physical seat. */
+    @Column(name = "seat_type", nullable = false)
+    private String seatType = "STANDARD";
+
+    public String getSeatType() {
+        return seatType;
+    }
 
     protected Seat() {
         // for JPA
@@ -61,8 +69,8 @@ public class Seat {
         return seatNumber;
     }
 
-    public int getPriceCents() {
-        return priceCents;
+    public int getPricePaise() {
+        return pricePaise;
     }
 
     public SeatStatus getStatus() {

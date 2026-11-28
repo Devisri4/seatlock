@@ -9,5 +9,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     Optional<Booking> findByIdempotencyKey(String idempotencyKey);
 
+    Optional<Booking> findByReference(String reference);
+
     List<Booking> findByGuestIdOrderByCreatedAtDescIdDesc(String guestId);
 }

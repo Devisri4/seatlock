@@ -52,7 +52,14 @@ public class DatabaseConfig {
         if (!url.startsWith("postgres://") && !url.startsWith("postgresql://")) {
             throw new IllegalArgumentException("DATABASE_URL must start with postgresql://, postgres:// or jdbc:");
         }
-        URI uri = URI.create(url.replaceFirst("^postgres(ql)?://", "http://"));
+        URI uri;
+        try {
+            uri = URI.create(url.replaceFirst("^postgres(ql)?://", "http://"));
+        } catch (IllegalArgumentException e) {
+            // Not chained: the parser's message contains the whole URL, password included.
+            throw new IllegalArgumentException("DATABASE_URL is not a valid address. Paste only the address itself, "
+                    + "without quotes or a 'DATABASE_URL=' prefix.");
+        }
         String user = null;
         String password = null;
         if (uri.getRawUserInfo() != null) {
